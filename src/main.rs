@@ -1,8 +1,8 @@
 use std::error::Error;
 use std::fmt::{self, Debug, Display};
 use std::fs;
-use std::env;
 
+use clap::Parser;
 use serde::{Deserialize, Serialize};
 use quick_xml::de;
 
@@ -261,9 +261,31 @@ fn decide_collective(orig_desc: &str) -> Result<&str, Box<dyn Error>> {
 	}
 }
 
+#[derive(clap::ValueEnum, Copy, Clone, Debug)]
+enum OpsDir {
+	Put,
+	Get,
+}
+
+#[derive(Parser)]
+#[command(name = "ccl2pp")]
+#[command(
+	about = "Translate MSCCL XML to MSCCL++ DSL.",
+	long_about = None,
+)]
+struct CliArgs {
+	/// Input XML file
+	xml: String,
+	/// Output DSL file
+	dsl: String,
+	/// Operations direction (Put or Get). Forced Get when coll == allreduce.
+	#[arg(long, value_enum, default_value_t=OpsDir::Put)]
+	dir: OpsDir,
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
-	let args: Vec<String> = env::args().collect();
-	let schedule_file = fs::read_to_string(&args[1])?;
+	let args = CliArgs::parse();
+	let schedule_file = fs::read_to_string(&args.xml)?;
 	let schedule: Algo = de::from_str(&schedule_file)?;
 	let mut out_dsl: String = String::new();
 
@@ -283,8 +305,14 @@ fn main() -> Result<(), Box<dyn Error>> {
 			schedule.min_bytes,
 			schedule.max_bytes,
 		));
-	// out_dsl.push_str(&convert_get(&schedule));
-	out_dsl.push_str(&convert_put(&schedule));
-	fs::write(&args[2], &out_dsl)?;
+	if schedule.coll == "allreduce" {
+		out_dsl.push_str(&convert_get(&schedule));
+	} else {
+		match args.dir {
+			OpsDir::Put => { out_dsl.push_str(&convert_put(&schedule)); }
+			OpsDir::Get => { out_dsl.push_str(&convert_get(&schedule)); }
+		}
+	}
+	fs::write(&args.dsl, &out_dsl)?;
 	Ok(())
 }
