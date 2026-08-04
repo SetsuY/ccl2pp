@@ -1,0 +1,3 @@
+[submodule "mscclpp"]
+	path = mscclpp
+	url = git@github.com:cgreen18/mscclpp.git
