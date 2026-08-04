@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::fmt::{self, Debug, Display};
 use std::fs;
 use std::env;
 
@@ -232,6 +233,34 @@ fn schedule_per_gpu_put(sch: &Gpu) -> String {
 	dsl_str
 }
 
+struct CollectiveNameError;
+
+impl Debug for CollectiveNameError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "Unknwon Collective Name!")
+	}
+}
+
+impl Display for CollectiveNameError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "Unknwon Collective Name!")
+	}
+}
+
+impl Error for CollectiveNameError {}
+
+fn decide_collective(orig_desc: &str) -> Result<&str, Box<dyn Error>> {
+	if orig_desc == "allreduce" {
+		Ok("AllReduce") 
+	} else if orig_desc == "allgather" {
+		Ok("AllGather")
+	} else if orig_desc == "alltoall" {
+		Ok("AllToAll")
+	} else {
+		Err(Box::new(CollectiveNameError))
+	}
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
 	let args: Vec<String> = env::args().collect();
 	let schedule_file = fs::read_to_string(&args[1])?;
@@ -243,7 +272,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 	out_dsl.push_str(&format!("\tnum_gpus = {}\n\tchunk_factor = {}\n", schedule.ngpus, schedule.nchunksperloop / schedule.ngpus));
 	out_dsl.push_str(&format!(
 			"\tcollective = collectives.{}(num_gpus, chunk_factor, inplace={})\n",
-            if schedule.coll == "allreduce" { "AllReduce" } else { "AllGather" },
+			decide_collective(&schedule.coll)?,
 			if schedule.inplace == 1 { "True" } else { "False" },
 		));
 	out_dsl.push_str("\twith program.CollectiveProgram(");
