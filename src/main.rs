@@ -191,13 +191,15 @@ fn convert_put(algo: &Algo) -> String {
 
 fn schedule_per_gpu_put(sch: &Gpu) -> String {
 	let mut step_ops: Vec<String> = Vec::new();
-	let mut sync_str: String = String::new();
+	let mut step_signals: Vec<String> = Vec::new();
+	let mut step_waits: Vec<String> = Vec::new();
 	for port in sch.ports.iter() {
 		if port.send == -1 { continue; }
 		for step in port.steps.iter() {
 			if step.transact_type != "s" { continue; }
 			if step.s >= step_ops.len() {
 				step_ops.resize_with(step.s + 1, String::new);
+				step_signals.resize_with(step.s + 1, String::new);
 			}
 			step_ops[step.s].push_str(&format!(
 				"\t\t{}.put({}[{}:{}], {}[{}:{}], tb={})\n",
@@ -210,25 +212,37 @@ fn schedule_per_gpu_put(sch: &Gpu) -> String {
 				step.srcoff + 1,
 				port.id,
 			));
+			step_signals[step.s].push_str(&format!(
+				"\t\t{}.signal(tb={}, data_sync=internal.types.SyncType.before)\n",
+				get_chan_name(sch.id, port.send as usize),
+				port.id,
+			));
 		}
-		sync_str.push_str(&format!(
-			"\t\t{}.signal(tb={}, data_sync=internal.types.SyncType.before)\n",
-			get_chan_name(sch.id, port.send as usize),
-			port.id,
-		));
 	}
+	// Wait on the local reverse channel once per recv; pairs with the peer's put+signal.
 	for port in sch.ports.iter() {
-		if port.send == -1 { continue; }
-		sync_str.push_str(&format!(
-			"\t\t{}.wait(tb={}, data_sync=internal.types.SyncType.after)\n",
-			get_chan_name(sch.id, port.send as usize),
-			port.id,
-		));
+		if port.recv == -1 { continue; }
+		for step in port.steps.iter() {
+			if step.transact_type != "r" { continue; }
+			if step.s >= step_waits.len() {
+				step_waits.resize_with(step.s + 1, String::new);
+			}
+			step_waits[step.s].push_str(&format!(
+				"\t\t{}.wait(tb={}, data_sync=internal.types.SyncType.after)\n",
+				get_chan_name(sch.id, port.recv as usize),
+				port.id,
+			));
+		}
 	}
+	let nsteps = step_ops.len().max(step_waits.len());
+	step_ops.resize_with(nsteps, String::new);
+	step_signals.resize_with(nsteps, String::new);
+	step_waits.resize_with(nsteps, String::new);
 	let mut dsl_str: String = String::new();
-	for ops in step_ops {
-		dsl_str.push_str(&ops);
-		dsl_str.push_str(&sync_str);
+	for i in 0..nsteps {
+		dsl_str.push_str(&step_ops[i]);
+		dsl_str.push_str(&step_signals[i]);
+		dsl_str.push_str(&step_waits[i]);
 	}
 	dsl_str
 }
