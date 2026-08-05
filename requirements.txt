@@ -1,0 +1,9 @@
+blake3==1.0.9
+mscclpp @ file:///home/green456/coll_comm/ccl2pp/mscclpp
+numpy==2.5.1
+packaging==26.3
+pybind11==3.0.4
+setuptools==83.0.0
+six==1.17.0
+sortedcontainers==2.4.0
+wheel==0.47.0
